@@ -1,0 +1,5 @@
+.build/
+dist/
+*.ttrace
+.DS_Store
+.swiftpm/

@@ -1,0 +1,21 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build
+      - name: Test
+        run: swift test
+      - name: Latency bench (release)
+        run: |
+          swift build -c release --product touchy-cli
+          .build/release/touchy-cli bench
+      - name: Package (ad-hoc signed, arm64)
+        run: ARCHS=arm64 SIGN_IDENTITY=- ./Scripts/build.sh && ./Scripts/make-dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Touchy-dmg
+          path: dist/*.dmg
