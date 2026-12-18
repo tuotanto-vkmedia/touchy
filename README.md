@@ -1,6 +1,6 @@
 # Touchy
 
-A touchscreen driver for macOS. Plug in a USB multi-touch monitor (tested target: Philips 222B) and use it like an iPad: tap to click, drag to scroll with momentum, pinch to zoom, and swipe with 3–5 fingers for Mission Control and Spaces.
+A touchscreen driver for macOS. Plug in a USB multi-touch monitor (developed against a Philips 222B and confirmed working on real hardware) and use it like an iPad: tap to click, drag to scroll with momentum, pinch to zoom, and swipe with 3–5 fingers for Mission Control and Spaces.
 
 It runs as a small menu-bar app. Nothing is installed into the system: no kernel extension, no system extension, no admin password.
 
@@ -147,7 +147,6 @@ The budget is 500 µs. The hot path doesn't allocate, take locks or log synchron
 
 - End-to-end feel is bounded by the panel's own report rate (often 60–120 Hz on monitors).
 - Smooth pinch/rotate (Tier 2) uses private event fields. It's off unless a captured profile matches the running macOS version, and it falls back to ⌘+/⌘− automatically.
-- Not yet verified on the physical Philips 222B. The first hardware run should follow the steps above.
 
 ## License
 
