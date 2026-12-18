@@ -8,7 +8,7 @@ It runs as a small menu-bar app. Nothing is installed into the system: no kernel
 
 ## Install (for anyone you share it with)
 
-1. Open **Touchy-1.0.0.dmg** and drag **Touchy** into **Applications**.
+1. Open **Touchy-1.0.1.dmg** and drag **Touchy** into **Applications**.
 2. In Applications, **right-click Touchy → Open → Open**.
    If macOS still blocks it: **System Settings → Privacy & Security**, scroll down, click **Open Anyway**.
    (This happens because the build isn't notarized by Apple. See *Releasing* below.)
@@ -49,7 +49,13 @@ Touchscreens are bound by the monitor's identity (EDID), so the binding survives
 
 ## Troubleshooting
 
-- **Touch does nothing.** Check the menu: does it list your device? If not, the USB cable isn't connected or the monitor isn't a standard HID touchscreen. Run `touchy-cli list` (below).
+- **Touch does nothing.** Open the menu. Under each device, a status line says where touches stop:
+  - *No touch monitor connected*: macOS doesn't see the panel. Check the touch USB cable (the video cable alone isn't enough).
+  - *Found, not used*: the panel describes itself as something other than a touch screen (a generic or pen digitizer, or mouse emulation). If it's your monitor, click **Use … as Touchscreen**.
+  - *No data from the panel yet*: the device is open but sends nothing. Touch the screen. If that doesn't change it, unplug and replug the USB cable.
+  - *Panel sends reports, but none are touch data*: the format isn't understood. Please open an issue with the output of `touchy-cli list` and `touchy-cli descriptor 0`.
+  - *Receiving touches ✓*: if the pointer still doesn't move, run **Identify Displays** to bind the panel to its screen.
+- **Another touch driver is installed** (for example UPDD Commander / Touch-Base, eGalax or vendor touch utilities). Only one driver can hold a touch panel at a time, so another driver makes Touchy fail to open the panel or receive nothing from it, even with every permission granted. Uninstall the other driver completely, including its background services, and restart the Mac.
 - **Touchy isn't in the Input Monitoring list.** See install step 3. If the setup window still shows Input Monitoring unchecked, click **+** under the list and pick Touchy from Applications.
 - **Device listed but "no permission".** Remove Touchy from Input Monitoring, add it again, then relaunch. Every rebuild of an ad-hoc signed copy needs this.
 - **Pointer moves but doesn't click or scroll.** That's the Accessibility permission. Same fix.
@@ -73,7 +79,7 @@ swift build                 # debug build of everything
 swift test                  # descriptor, decoder, assembler, geometry, gesture property tests
 ./Scripts/build.sh          # dist/Touchy.app (universal, signed with the best identity found)
 ARCHS=arm64 ./Scripts/build.sh   # faster, Apple Silicon only
-./Scripts/make-dmg.sh       # dist/Touchy-1.0.0.dmg
+./Scripts/make-dmg.sh       # dist/Touchy-1.0.1.dmg
 ```
 
 Release builds are slow (whole-module optimization). Expect 20+ minutes for a universal build.

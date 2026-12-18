@@ -91,6 +91,9 @@ public struct ReportLayout: Sendable {
             guard let app = d.application(of: collection) else { return nil }
             switch (app.usagePage, app.usage) {
             case (HIDUsage.pageDigitizer, HIDUsage.dgTouchScreen): return .touchScreen
+            // Many monitor controllers describe themselves as a generic or pen digitizer.
+            // The app only uses those after the user confirms (a drawing tablet looks the same).
+            case (HIDUsage.pageDigitizer, HIDUsage.dgDigitizer), (HIDUsage.pageDigitizer, HIDUsage.dgPen): return .touchScreen
             case (HIDUsage.pageDigitizer, HIDUsage.dgTouchPad): return .touchPad
             case (HIDUsage.pageGenericDesktop, HIDUsage.gdMouse), (HIDUsage.pageGenericDesktop, HIDUsage.gdPointer):
                 return .absoluteMouse

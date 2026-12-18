@@ -11,6 +11,8 @@ final class AppController: ObservableObject {
     lazy var diagnostics = Diagnostics(ring: service.ring)
 
     @Published private(set) var statuses: [DeviceStatus] = []
+    /// Devices seen but not used, with the reason (shown in the menu and Settings).
+    @Published private(set) var ignoredDevices: [IgnoredDevice] = []
     @Published private(set) var permissionsOK = Permissions.allGranted
     @Published private(set) var frontmostBundleID = ""
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -29,6 +31,11 @@ final class AppController: ObservableObject {
     init() {
         zoomKeys = KeyLookup.zoomKeys()
         service.onStatus = { [weak self] in self?.received($0) }
+        service.onIgnored = { [weak self] list in
+            guard let self, list != self.ignoredDevices else { return }
+            self.ignoredDevices = list
+            self.onStateChange?()
+        }
         service.onLog = { [weak self] in self?.diagnostics.log($0) }
         displays.onChange = { [weak self] in
             self?.diagnostics.log("Display configuration changed: \(self?.displays.displays.map(\.name).joined(separator: ", ") ?? "")")
@@ -217,6 +224,13 @@ final class AppController: ObservableObject {
     }
 
     func resetCalibration(_ s: DeviceStatus) { settings.bindings[s.key]?.calibration = .identity }
+    /// The user confirms an unrecognised device is a touch screen.
+    func useAsTouchscreen(_ key: String) {
+        guard !settings.userDevices.contains(key) else { return }
+        settings.userDevices.append(key)
+        diagnostics.log("Using \(ignoredDevices.first { $0.key == key }?.name ?? key) as a touch screen (user choice)")
+    }
+
     func unbind(_ s: DeviceStatus) { settings.bindings[s.key] = nil; promptedIdentify.insert(s.key) }
 
     // MARK: Recording / export / login item / uninstall

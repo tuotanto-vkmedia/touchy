@@ -47,6 +47,21 @@ struct DeviceStatus: Identifiable, Equatable {
     var layoutSummary: String
     var manufacturer: String
     var product: String
+    /// Raw input reports received, reports the decoder understood, touch frames delivered.
+    var reports: UInt64
+    var decoded: UInt64
+    var frames: UInt64
+}
+
+/// A device that looked like it might be a touch panel but isn't being used, and why.
+struct IgnoredDevice: Identifiable, Equatable {
+    var id: String { key }
+    var key: String
+    var name: String
+    var vidpid: String
+    var reason: String
+    /// True when "Use as touchscreen" can make it work (it has absolute X/Y reports).
+    var canUse: Bool
 }
 
 /// Owns the IOHIDManager, the real-time HID thread and every TouchDevice.
@@ -57,6 +72,8 @@ final class TouchService {
     let synth = EventSynthesizer()
     /// Called on main whenever devices appear, disappear or change state.
     var onStatus: (([DeviceStatus]) -> Void)?
+    /// Called on main with devices that were seen but not used.
+    var onIgnored: (([IgnoredDevice]) -> Void)?
     var onLog: ((String) -> Void)?
 
     // HID-thread state. The hot path reads these plain stored properties directly.
@@ -67,6 +84,7 @@ final class TouchService {
     private var manager: IOHIDManager?
     private var devices: [UInt64: TouchDevice] = [:]
     private var groups: [String: DeviceGroup] = [:]
+    private var ignored: [UInt64: IgnoredDevice] = [:]
     private weak var owner: TouchDevice?
     private var nextSerial: UInt32 = 1
     private lazy var ticker = TickDriver(thread: thread) { [unowned self] in self.tick() }
@@ -115,6 +133,7 @@ final class TouchService {
         for d in devices.values { d.close() }
         devices.removeAll()
         groups.removeAll()
+        ignored.removeAll()
         owner = nil
         if let m = manager {
             IOHIDManagerRegisterDeviceMatchingCallback(m, nil, nil)
@@ -125,26 +144,52 @@ final class TouchService {
         publishStatus()
     }
 
+    /// Records a device we don't use, with the reason, so the menu can show it (never silently).
+    private func ignore(_ info: HIDDeviceInfo, _ reason: String, canUse: Bool, show: Bool = true) {
+        log("Not using \(info.displayName) [\(info.vidpid)]: \(reason)")
+        guard show else { return }
+        ignored[info.registryID] = IgnoredDevice(key: info.key, name: info.displayName, vidpid: info.vidpid,
+                                                 reason: reason, canUse: canUse)
+    }
+
     private func matched(_ device: IOHIDDevice) {
         let info = HIDDeviceInfo(device)
-        guard devices[info.registryID] == nil else { return }
-        guard !info.descriptor.isEmpty else { log("\(info.displayName): no report descriptor, skipped"); return }
+        guard devices[info.registryID] == nil, ignored[info.registryID] == nil else { return }
+        let isDigitizer = info.usagePairs.contains { $0.page == 0x0D }
+        let approved = config.userDevices.contains(info.key)
+        guard !info.descriptor.isEmpty else {
+            ignore(info, "macOS gives no report descriptor for it", canUse: false, show: info.hasTouchScreen); return
+        }
         let parsed: ParsedDescriptor
         do { parsed = try DescriptorParser.parse(info.descriptor) } catch {
-            log("\(info.displayName): descriptor parse error \(error)"); return
+            ignore(info, "its report descriptor couldn't be read (\(error))", canUse: false, show: isDigitizer); return
         }
         let layout = ReportLayout.build(from: parsed)
-        guard !layout.isEmpty else { return }
-        if !layout.hasDigitizerReports {
-            // Absolute-mouse fallback: only when it's a touch panel's sibling interface or user-approved,
-            // so a real mouse is never captured.
-            let sibling = HIDMatching.copyDevices([[kIOHIDDeviceUsagePageKey: 0x0D]]).contains {
-                let o = HIDDeviceInfo($0)
-                return o.vendorID == info.vendorID && o.productID == info.productID && o.hasTouchScreen
+        guard !layout.isEmpty else {
+            // Relative mice, keyboards, Apple trackpads (vendor format): normal, not worth showing.
+            ignore(info, "no absolute touch or pointer reports in its descriptor", canUse: false, show: info.hasTouchScreen)
+            return
+        }
+        if !approved {
+            if !layout.hasDigitizerReports {
+                // Absolute-mouse emulation: automatic only as a touch panel's sibling interface,
+                // so a real mouse or tablet is never captured without asking.
+                let sibling = HIDMatching.copyDevices([[kIOHIDDeviceUsagePageKey: 0x0D]]).contains {
+                    let o = HIDDeviceInfo($0)
+                    return o.vendorID == info.vendorID && o.productID == info.productID
+                        && (o.hasTouchScreen || config.userDevices.contains(o.key))
+                }
+                guard sibling else {
+                    ignore(info, "it only sends absolute mouse positions (mouse emulation). Many touch monitors do this.", canUse: true)
+                    return
+                }
+            } else if !layout.inputs.contains(where: { $0.kind == .touchScreen }) {
+                ignore(info, "it describes itself as a touch pad, not a screen", canUse: true)
+                return
+            } else if !info.hasTouchScreen {
+                ignore(info, "it describes itself as a generic or pen digitizer, which could also be a drawing tablet", canUse: true)
+                return
             }
-            guard sibling || config.userDevices.contains(info.key) else { return }
-        } else if !layout.inputs.contains(where: { $0.kind == .touchScreen }) && !config.userDevices.contains(info.key) {
-            return // touch pad only: a real trackpad, not a touch monitor
         }
         let quirks = config.quirks.first { $0.vendorID == info.vendorID && $0.productID == info.productID } ?? DeviceQuirks()
         let group = groups[info.groupKey] ?? DeviceGroup()
@@ -164,6 +209,7 @@ final class TouchService {
 
     private func removed(_ device: IOHIDDevice) {
         let info = HIDDeviceInfo(device)
+        if ignored.removeValue(forKey: info.registryID) != nil { publishStatus(); return }
         guard let dev = devices.removeValue(forKey: info.registryID) else { return }
         if owner === dev { owner = nil }
         dev.pipeline.cancel(now: HostClock.now())
@@ -229,9 +275,18 @@ final class TouchService {
                          seized: d.seized, opened: d.opened, openError: d.openResult, inputMode: d.inputModeResult,
                          reportRate: d.pipeline.assembler.reportRateHz, partialFrames: d.pipeline.assembler.partialFrames,
                          bound: d.pipeline.geometry != nil, descriptorHex: TTrace.hex(d.info.descriptor),
-                         layoutSummary: d.layout.description, manufacturer: d.info.manufacturer, product: d.info.product)
+                         layoutSummary: d.layout.description, manufacturer: d.info.manufacturer, product: d.info.product,
+                         reports: d.pipeline.reportsHandled, decoded: d.pipeline.reportsDecoded,
+                         frames: d.pipeline.framesDelivered)
         }
-        DispatchQueue.main.async { [weak self] in self?.onStatus?(list) }
+        // One entry per physical device (several interfaces can share a key).
+        var seen = Set<String>()
+        let skipped = ignored.values.sorted { $0.name < $1.name }.filter { seen.insert($0.key).inserted }
+            .filter { s in !list.contains { $0.key == s.key } }
+        DispatchQueue.main.async { [weak self] in
+            self?.onStatus?(list)
+            self?.onIgnored?(skipped)
+        }
     }
 }
 

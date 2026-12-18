@@ -23,7 +23,6 @@ struct SettingsView: View {
 struct DevicesTab: View {
     @ObservedObject var app: AppController
     @ObservedObject var settings: AppSettings
-    @State private var candidates: [HIDDeviceInfo] = []
 
     var body: some View {
         Form {
@@ -46,26 +45,34 @@ struct DevicesTab: View {
                 }
             }
             Section {
-                ForEach(candidates, id: \.registryID) { c in
-                    HStack {
-                        Text("\(c.displayName) [\(c.vidpid)]")
-                        Spacer()
-                        if settings.userDevices.contains(c.key) {
-                            Button("Stop using") { settings.userDevices.removeAll { $0 == c.key } }
-                        } else {
-                            Button("Use as touch screen") { settings.userDevices.append(c.key) }
+                ForEach(app.ignoredDevices) { d in
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(d.name) [\(d.vidpid)]")
+                            Text("Not used because \(d.reason)").font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        Spacer()
+                        if d.canUse { Button("Use as touchscreen") { app.useAsTouchscreen(d.key) } }
                     }
                 }
-                if candidates.isEmpty { Text("None found.").foregroundStyle(.secondary) }
+                ForEach(settings.userDevices, id: \.self) { key in
+                    HStack {
+                        Text(app.statuses.first { $0.key == key }?.name ?? key)
+                        Spacer()
+                        Button("Stop using") { settings.userDevices.removeAll { $0 == key } }
+                    }
+                }
+                if app.ignoredDevices.isEmpty && settings.userDevices.isEmpty {
+                    Text("None found.").foregroundStyle(.secondary)
+                }
             } header: {
-                Text("Other absolute pointing devices")
+                Text("Other devices that might be touch panels")
             } footer: {
-                Text("Some panels only offer mouse emulation. Only enable a device here if it is a touch screen — a real mouse would stop working normally.")
+                Text("Only enable a device here if it is your touch screen. A drawing tablet or mouse enabled here stops working normally until you click Stop using.")
             }
         }
         .formStyle(.grouped)
-        .onAppear { scanCandidates() }
     }
 
     private func deviceRow(_ s: DeviceStatus) -> some View {
@@ -90,17 +97,6 @@ struct DevicesTab: View {
             .controlSize(.small)
         }
         .padding(.vertical, 4)
-    }
-
-    private func scanCandidates() {
-        let inUse = Set(app.statuses.map(\.id))
-        candidates = HIDMatching.copyDevices([[kIOHIDDeviceUsagePageKey: 0x01, kIOHIDDeviceUsageKey: 0x02]])
-            .map(HIDDeviceInfo.init)
-            .filter { info in
-                guard !inUse.contains(info.registryID), !info.descriptor.isEmpty,
-                      let d = try? DescriptorParser.parse(info.descriptor) else { return false }
-                return ReportLayout.build(from: d).hasAbsoluteMouseReports
-            }
     }
 }
 

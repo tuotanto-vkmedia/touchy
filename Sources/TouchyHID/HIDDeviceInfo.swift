@@ -84,7 +84,7 @@ public enum HIDMatching {
     /// Touch screens, touch pads (filtered later: must also be a touch screen) and mice
     /// (filtered later: absolute-only, sibling of a digitizer or added by the user).
     public static var touchCandidates: [[String: Any]] {
-        [pair(0x0D, 0x04), pair(0x0D, 0x05), pair(0x01, 0x02)]
+        [pair(0x0D, 0x04), pair(0x0D, 0x05), pair(0x0D, 0x01), pair(0x0D, 0x02), pair(0x01, 0x02), pair(0x01, 0x01)]
     }
 
     /// Every digitizer, for `touchy-cli list`.

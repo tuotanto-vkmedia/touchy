@@ -25,6 +25,9 @@ public final class TouchPipeline {
 
     public private(set) var lastDigitizerReport: UInt64 = 0
     public private(set) var reportsHandled: UInt64 = 0
+    /// Reports the decoder understood, and finished frames (touch data that reached the app).
+    public private(set) var reportsDecoded: UInt64 = 0
+    public private(set) var framesDelivered: UInt64 = 0
 
     public init(layout: ReportLayout, tuning: GestureTuning = GestureTuning(), quirks: DeviceQuirks = DeviceQuirks(), maxContacts: Int = 10) {
         self.layout = layout
@@ -49,6 +52,7 @@ public final class TouchPipeline {
     public func handleReport(_ bytes: UnsafeRawBufferPointer, timestamp: UInt64) -> Bool {
         reportsHandled &+= 1
         guard decoder.decode(bytes, into: contacts, header: &header) else { return false }
+        reportsDecoded &+= 1
         if header.kind == .absoluteMouse {
             // Mouse-emulation reports only count while the digitizer collection is silent.
             if layout.hasDigitizerReports && lastDigitizerReport > 0 && timestamp &- lastDigitizerReport < 1_000_000_000 {
@@ -65,6 +69,7 @@ public final class TouchPipeline {
     }
 
     @inline(__always) func deliverFrame() {
+        framesDelivered &+= 1
         if let g = geometry {
             g.map(frame)
         } else {

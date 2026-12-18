@@ -2,6 +2,19 @@ import Testing
 @testable import TouchCore
 
 @Suite struct DescriptorTests {
+    /// Many monitor controllers declare a Pen (0x02) or generic Digitizer (0x01) application
+    /// collection instead of Touch Screen. Those must still produce a usable layout.
+    @Test(arguments: [UInt8(0x01), 0x02])
+    func penAndGenericDigitizerMonitorsAreUsable(appUsage: UInt8) throws {
+        var bytes = SyntheticDescriptors.parallel10
+        let marker: [UInt8] = [0x09, 0x04, 0xA1, 0x01] // Usage (Touch Screen), Collection (Application)
+        let at = try #require((0...(bytes.count - 4)).first { Array(bytes[$0..<$0 + 4]) == marker })
+        bytes[at + 1] = appUsage
+        let layout = ReportLayout.build(from: try DescriptorParser.parse(bytes))
+        #expect(layout.inputs.first?.kind == .touchScreen)
+        #expect(layout.inputs.first?.slots.count == 10)
+    }
+
     @Test func parallelTenFingerLayout() throws {
         let d = try DescriptorParser.parse(SyntheticDescriptors.parallel10)
         let layout = ReportLayout.build(from: d)

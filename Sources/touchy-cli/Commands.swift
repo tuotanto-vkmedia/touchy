@@ -5,7 +5,7 @@ import TouchCore
 
 enum Commands {
     static func devices() -> [HIDDeviceInfo] {
-        let matching: [[String: Any]] = HIDMatching.allDigitizers + [[kIOHIDDeviceUsagePageKey: 0x01, kIOHIDDeviceUsageKey: 0x02]]
+        let matching: [[String: Any]] = HIDMatching.allDigitizers + [[kIOHIDDeviceUsagePageKey: 0x01, kIOHIDDeviceUsageKey: 0x02], [kIOHIDDeviceUsagePageKey: 0x01, kIOHIDDeviceUsageKey: 0x01]]
         var seen = Set<UInt64>()
         return HIDMatching.copyDevices(matching).map(HIDDeviceInfo.init)
             .filter { seen.insert($0.registryID).inserted }
